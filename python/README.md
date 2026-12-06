@@ -13,6 +13,8 @@ pip install trustguard-sdk
 
 Requires Python 3.9+. The only dependency is `httpx`.
 
+For post-quantum protection in transit, run on a Python linked against OpenSSL 3.5 or later. Its TLS then offers the hybrid key exchange `X25519MLKEM768` by default, so traffic recorded today cannot be decrypted later with a quantum computer. Check with `python -c "import ssl; print(ssl.OPENSSL_VERSION)"`. For example, Debian 12 (and images based on it) ships OpenSSL 3.0 and Debian 13 ships 3.5.
+
 ## Usage
 
 ```python
