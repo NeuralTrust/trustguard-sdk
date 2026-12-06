@@ -1,6 +1,6 @@
 module github.com/NeuralTrust/trustguard-sdk/examples/go
 
-go 1.22
+go 1.24
 
 require github.com/NeuralTrust/trustguard-sdk/go v0.0.0
 

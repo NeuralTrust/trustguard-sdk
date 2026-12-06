@@ -11,7 +11,9 @@ Official Node.js / TypeScript client for the TrustGuard runtime evaluate API (`P
 npm install @neuraltrust/trustguard-sdk
 ```
 
-Requires Node.js 18+ (uses the built-in `fetch`). Zero runtime dependencies; ships ESM and CJS with full type definitions.
+Requires Node.js 22.20+ or 24.5+ (uses the built-in `fetch`). Zero runtime dependencies; ships ESM and CJS with full type definitions.
+
+Official Node.js builds of these versions bundle OpenSSL 3.5, whose TLS offers the hybrid post-quantum key exchange `X25519MLKEM768` by default, so traffic recorded today cannot be decrypted later with a quantum computer.
 
 ## Usage
 
