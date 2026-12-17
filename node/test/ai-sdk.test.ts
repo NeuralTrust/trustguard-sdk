@@ -332,7 +332,10 @@ describe("stream", () => {
     const masked = { status: "transform", transformed_payload: assistantTurn("Card [MASKED]") };
 
     /** The parts the wrapped model's doStream emits, as `type`, `type:id` or `type:id:delta`. */
-    const doStreamParts = async (source: LanguageModelV4StreamPart[], decide: (text: string) => Wire = () => masked) => {
+    const doStreamParts = async (
+      source: LanguageModelV4StreamPart[],
+      decide: (text: string) => Wire | Error = () => masked,
+    ) => {
       const { client, bodies } = mockTrustGuard((b) => {
         if (b.direction !== "output") return { status: "allow" };
         const messages = b.payload.messages as { content: string }[];
@@ -346,11 +349,16 @@ describe("stream", () => {
       const { stream } = await wrapped.doStream({ prompt: [{ role: "user", content: [{ type: "text", text: "x" }] }] });
       const parts: string[] = [];
       const reader = stream.getReader();
-      for (let next = await reader.read(); !next.done; next = await reader.read()) {
-        const part = next.value;
-        if (part.type === "text-delta") parts.push(`text-delta:${part.id}:${part.delta}`);
-        else if (part.type === "text-start" || part.type === "text-end") parts.push(`${part.type}:${part.id}`);
-        else parts.push(part.type);
+      try {
+        for (let next = await reader.read(); !next.done; next = await reader.read()) {
+          const part = next.value;
+          if (part.type === "text-delta") parts.push(`text-delta:${part.id}:${part.delta}`);
+          else if (part.type === "text-start" || part.type === "text-end") parts.push(`${part.type}:${part.id}`);
+          else if (part.type === "error") parts.push(`error:${(part.error as Error).message}`);
+          else parts.push(part.type);
+        }
+      } catch (error) {
+        parts.push(`threw:${(error as Error).name}`);
       }
       return { parts, outputs: bodies.filter((b) => b.direction === "output").length };
     };
@@ -362,7 +370,7 @@ describe("stream", () => {
 
     it("releases text with no text-end before an error", async () => {
       const { parts } = await doStreamParts([start(), delta("Card 4111 1111"), failure]);
-      expect(parts).toEqual(["text-start:1", "text-delta:1:Card [MASKED]", "text-end:1", "error"]);
+      expect(parts).toEqual(["text-start:1", "text-delta:1:Card [MASKED]", "text-end:1", "error:provider failed"]);
 
       const { client } = mockTrustGuard((b) => (b.direction === "output" ? masked : { status: "allow" }));
       const model = new MockLanguageModelV4({
@@ -390,7 +398,7 @@ describe("stream", () => {
         "text-start:1",
         "text-delta:1:[first]",
         "text-end:1",
-        "error",
+        "error:provider failed",
         "text-start:1",
         "text-delta:1:[second]",
         "text-end:1",
@@ -401,7 +409,7 @@ describe("stream", () => {
 
     it("drops a late text-end for a block it already ended", async () => {
       const { parts } = await doStreamParts([start(), delta("Card 4111 1111"), failure, end(), finish]);
-      expect(parts).toEqual(["text-start:1", "text-delta:1:Card [MASKED]", "text-end:1", "error", "finish"]);
+      expect(parts).toEqual(["text-start:1", "text-delta:1:Card [MASKED]", "text-end:1", "error:provider failed", "finish"]);
     });
 
     it("ends normal, empty and blocked streams with exactly one finish", async () => {
@@ -418,6 +426,15 @@ describe("stream", () => {
         "text-end:1",
         "finish",
       ]);
+    });
+
+    it("fails closed without releasing the text, and still forwards the provider's error", async () => {
+      const down = () => new Error("down");
+      const ended = await doStreamParts([start(), delta("Card 4111 1111"), finish], down);
+      expect(ended.parts).toEqual(["threw:TrustGuardAPIError"]);
+
+      const failed = await doStreamParts([start(), delta("Card 4111 1111"), failure], down);
+      expect(failed.parts).toEqual(["error:provider failed", "threw:TrustGuardAPIError"]);
     });
 
     it("closes every interleaved block before finish", async () => {

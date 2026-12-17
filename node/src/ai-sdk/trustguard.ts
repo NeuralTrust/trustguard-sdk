@@ -321,10 +321,17 @@ class Guard {
             else if (!closed.delete(part.id)) controller.enqueue(part);
             return;
           case "finish":
-          case "error":
-            // Buffered text is released before the stream ends or errors, never after.
+            // Buffered text is released before the stream ends, never after.
             await closeAll(controller);
             controller.enqueue(part);
+            return;
+          case "error":
+            try {
+              await closeAll(controller);
+            } finally {
+              // The provider's error still reaches the consumer when the policy check fails closed.
+              controller.enqueue(part);
+            }
             return;
           default:
             controller.enqueue(part);
