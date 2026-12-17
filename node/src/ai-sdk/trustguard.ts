@@ -274,6 +274,8 @@ class Guard {
 
   #bufferStream(model: LanguageModelV4): TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart> {
     const open = new Map<string, LanguageModelV4StreamPart[]>();
+    // Blocks this stream ended itself, before a terminal part, because the source never sent their text-end.
+    const closed = new Set<string>();
     const release = async (
       id: string,
       end: LanguageModelV4StreamPart | undefined,
@@ -290,30 +292,46 @@ class Guard {
         controller.enqueue({ type: "text-delta", id, delta: replacement });
       }
       if (end) controller.enqueue(end);
+      else {
+        controller.enqueue({ type: "text-end", id });
+        closed.add(id);
+      }
+    };
+    // Text without a text-end still goes through the policy, and is released as a well-formed block.
+    const closeAll = async (controller: TransformStreamDefaultController<LanguageModelV4StreamPart>) => {
+      for (const id of [...open.keys()]) await release(id, undefined, controller);
     };
     return new TransformStream({
       async transform(part, controller) {
         switch (part.type) {
           case "text-start":
+            closed.delete(part.id);
             open.set(part.id, [part]);
             return;
           case "text-delta": {
             const parts = open.get(part.id);
             if (parts) parts.push(part);
+            // Text that follows a block this stream ended is buffered again rather than streamed unguarded.
+            else if (closed.delete(part.id)) open.set(part.id, [{ type: "text-start", id: part.id }, part]);
             else controller.enqueue(part);
             return;
           }
           case "text-end":
             if (open.has(part.id)) await release(part.id, part, controller);
-            else controller.enqueue(part);
+            else if (!closed.delete(part.id)) controller.enqueue(part);
+            return;
+          case "finish":
+          case "error":
+            // Buffered text is released before the stream ends or errors, never after.
+            await closeAll(controller);
+            controller.enqueue(part);
             return;
           default:
             controller.enqueue(part);
         }
       },
       async flush(controller) {
-        // A stream that ends without text-end still goes through the policy before anything is released.
-        for (const id of [...open.keys()]) await release(id, undefined, controller);
+        await closeAll(controller);
       },
     });
   }
