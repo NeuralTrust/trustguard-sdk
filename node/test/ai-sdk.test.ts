@@ -334,8 +334,32 @@ describe("toolApproval", () => {
       payload: { jsonrpc: "2.0", method: "tools/call", params: { name: "send_email", arguments: { to: "a@b.com" } } },
       direction: "input",
       protocol: "mcp",
-      attributes: { tool: { name: "send_email" }, source: { application: "vercel-ai-sdk" } },
+      attributes: { tool: { name: "send_email", call_id: "c1" }, source: { application: "vercel-ai-sdk" } },
     });
+  });
+
+  it("sends each call's id, so two identical calls stay distinct", async () => {
+    const { client, bodies } = mockTrustGuard();
+    const tg = trustguard(client, options);
+    await tg.toolApproval({ toolCall: { ...call, toolCallId: "call-A" } });
+    await tg.toolApproval({ toolCall: { ...call, toolCallId: "call-B" } });
+    expect(bodies.map((b) => b.attributes?.tool)).toEqual([
+      { name: "send_email", call_id: "call-A" },
+      { name: "send_email", call_id: "call-B" },
+    ]);
+  });
+
+  it("omits call_id when the call has no id, and never takes one from the options", async () => {
+    const { client, bodies } = mockTrustGuard();
+    const tg = trustguard(client, { ...options, attributes: { tool: { call_id: "static" } } });
+    await tg.toolApproval({ toolCall: { ...call, toolCallId: "" } });
+    await tg.toolApproval({ toolCall: { toolName: "send_email", input: {} } as unknown as typeof call });
+    await tg.toolApproval({ toolCall: call });
+    expect(bodies.map((b) => b.attributes?.tool)).toEqual([
+      { name: "send_email" },
+      { name: "send_email" },
+      { name: "send_email", call_id: "c1" },
+    ]);
   });
 
   it("maps block, ask and transform onto approval statuses", async () => {
@@ -415,9 +439,48 @@ describe("tools", () => {
     expect(bodies[0]).toMatchObject({
       direction: "output",
       protocol: "mcp",
-      attributes: { tool: { name: "search" } },
+      attributes: { tool: { name: "search", call_id: "c1" } },
     });
     expect(bodies[0]!.payload).toEqual(toolsResult('{"hits":2}'));
+  });
+
+  it("omits call_id when execute gets no toolCallId", async () => {
+    const { client, bodies } = mockTrustGuard();
+    const tools = trustguard(client, options).tools({
+      search: tool({ inputSchema: schema, execute: async () => ({ hits: 2 }) }),
+    });
+    await tools.search.execute!({ q: "x" }, { ...exec, toolCallId: undefined as unknown as string });
+    expect(bodies[0]!.attributes?.tool).toEqual({ name: "search" });
+  });
+
+  it("sends the same call id on the approval and the result of one call", async () => {
+    const { client, bodies } = mockTrustGuard();
+    const tg = trustguard(client, options);
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        {
+          content: [{ type: "tool-call", toolCallId: "call_7", toolName: "search", input: '{"q":"x"}' }],
+          finishReason: { unified: "tool-calls", raw: "tool_calls" },
+          usage,
+          warnings: [],
+        },
+        textResult("Two hits."),
+      ],
+    });
+
+    await generateText({
+      model: wrapLanguageModel({ model, middleware: tg.middleware }),
+      tools: tg.tools({ search: tool({ inputSchema: schema, execute: async () => ({ hits: 2 }) }) }),
+      toolApproval: tg.toolApproval,
+      stopWhen: isStepCount(3),
+      prompt: "Search x",
+    });
+
+    const mcp = bodies.filter((b) => b.protocol === "mcp");
+    expect(mcp.map((b) => [b.direction, b.attributes?.tool])).toEqual([
+      ["input", { name: "search", call_id: "call_7" }],
+      ["output", { name: "search", call_id: "call_7" }],
+    ]);
   });
 
   it("withholds a blocked result and masks a transformed one", async () => {
@@ -449,10 +512,11 @@ describe("tools", () => {
   });
 
   it("guards the final value of a streaming tool", async () => {
-    const tools = trustguard(
-      mockTrustGuard(() => ({ status: "transform", transformed_payload: toolsResult("done [MASKED]") })).client,
-      options,
-    ).tools({
+    const { client, bodies } = mockTrustGuard(() => ({
+      status: "transform",
+      transformed_payload: toolsResult("done [MASKED]"),
+    }));
+    const tools = trustguard(client, options).tools({
       job: tool({
         inputSchema: schema,
         async *execute() {
@@ -465,6 +529,7 @@ describe("tools", () => {
     const values: unknown[] = [];
     for await (const v of tools.job.execute!({ q: "x" }, exec) as AsyncIterable<unknown>) values.push(v);
     expect(values).toEqual(["working", "done alex@acme.com", "done [MASKED]"]);
+    expect(bodies[0]!.attributes?.tool).toEqual({ name: "job", call_id: "c1" });
   });
 
   it("hands a withheld result to the model as a tool error", async () => {
