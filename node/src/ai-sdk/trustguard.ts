@@ -472,8 +472,8 @@ function toolsCall(name: string, input: unknown): Record<string, unknown> {
   return { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } };
 }
 
-// The AI SDK's id for the call, so TrustGuard sees the approval and the result as one call (`tool.call_id`) and its
-// Controls do not count it twice. Omitted when the call has none; TrustGuard skips an id it does not accept.
+// The AI SDK's id for the call, sent as `tool.call_id` so each check names the call it belongs to. Omitted when the call
+// has none; TrustGuard skips an id it does not accept.
 function toolAttributes(name: string, toolCallId: unknown): Record<string, unknown> {
   const callId = typeof toolCallId === "string" ? toolCallId.trim() : "";
   return { tool: callId ? { name, call_id: callId } : { name } };

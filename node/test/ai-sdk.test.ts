@@ -353,9 +353,11 @@ describe("toolApproval", () => {
     const { client, bodies } = mockTrustGuard();
     const tg = trustguard(client, { ...options, attributes: { tool: { call_id: "static" } } });
     await tg.toolApproval({ toolCall: { ...call, toolCallId: "" } });
+    await tg.toolApproval({ toolCall: { ...call, toolCallId: "  " } });
     await tg.toolApproval({ toolCall: { toolName: "send_email", input: {} } as unknown as typeof call });
     await tg.toolApproval({ toolCall: call });
     expect(bodies.map((b) => b.attributes?.tool)).toEqual([
+      { name: "send_email" },
       { name: "send_email" },
       { name: "send_email" },
       { name: "send_email", call_id: "c1" },
