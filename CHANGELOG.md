@@ -9,6 +9,10 @@ All notable changes to the TrustGuard SDKs are documented here, per package. The
 
 ## Node (`@neuraltrust/trustguard-sdk`)
 
+### Unreleased
+
+- Fix `@neuraltrust/trustguard-sdk/ai-sdk` tool checks: tool calls and tool results now send the AI SDK's `toolCallId` as `attributes.tool.call_id`, so each check names the call it belongs to. A call without an id is sent without `call_id`.
+
 ### 0.1.6 — 2026-10-28
 
 - Add `examples/ai-sdk`, a Next.js chat agent guarded end to end, with signed tool approvals and a live verdict panel.
