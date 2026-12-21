@@ -133,7 +133,7 @@ class Guard {
         payload: toolsCall(call.toolName, call.input),
         direction: "input",
         protocol: "mcp",
-        attributes: { tool: { name: call.toolName } },
+        attributes: toolAttributes(call.toolName, call.toolCallId),
       });
     } catch (error) {
       if (this.#failOpen("tool-call", error)) return undefined;
@@ -169,10 +169,11 @@ class Guard {
       wrapped[name] = {
         ...tool,
         execute: (input: unknown, executeOptions: unknown) => {
+          const toolCallId = asRecord(executeOptions)?.toolCallId;
           const output = execute.call(tool, input, executeOptions);
           return isAsyncIterable(output)
-            ? this.#guardIterableResult(name, output)
-            : Promise.resolve(output).then((value) => this.#guardResult(name, value));
+            ? this.#guardIterableResult(name, output, toolCallId)
+            : Promise.resolve(output).then((value) => this.#guardResult(name, value, toolCallId));
         },
       };
     }
@@ -274,6 +275,8 @@ class Guard {
 
   #bufferStream(model: LanguageModelV4): TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart> {
     const open = new Map<string, LanguageModelV4StreamPart[]>();
+    // Blocks this stream ended itself, before a terminal part, because the source never sent their text-end.
+    const closed = new Set<string>();
     const release = async (
       id: string,
       end: LanguageModelV4StreamPart | undefined,
@@ -290,35 +293,58 @@ class Guard {
         controller.enqueue({ type: "text-delta", id, delta: replacement });
       }
       if (end) controller.enqueue(end);
+      else {
+        controller.enqueue({ type: "text-end", id });
+        closed.add(id);
+      }
+    };
+    // Text without a text-end still goes through the policy, and is released as a well-formed block.
+    const closeAll = async (controller: TransformStreamDefaultController<LanguageModelV4StreamPart>) => {
+      for (const id of [...open.keys()]) await release(id, undefined, controller);
     };
     return new TransformStream({
       async transform(part, controller) {
         switch (part.type) {
           case "text-start":
+            closed.delete(part.id);
             open.set(part.id, [part]);
             return;
           case "text-delta": {
             const parts = open.get(part.id);
             if (parts) parts.push(part);
+            // Text that follows a block this stream ended is buffered again rather than streamed unguarded.
+            else if (closed.delete(part.id)) open.set(part.id, [{ type: "text-start", id: part.id }, part]);
             else controller.enqueue(part);
             return;
           }
           case "text-end":
             if (open.has(part.id)) await release(part.id, part, controller);
-            else controller.enqueue(part);
+            else if (!closed.delete(part.id)) controller.enqueue(part);
+            return;
+          case "finish":
+            // Buffered text is released before the stream ends, never after.
+            await closeAll(controller);
+            controller.enqueue(part);
+            return;
+          case "error":
+            try {
+              await closeAll(controller);
+            } finally {
+              // The provider's error still reaches the consumer when the policy check fails closed.
+              controller.enqueue(part);
+            }
             return;
           default:
             controller.enqueue(part);
         }
       },
       async flush(controller) {
-        // A stream that ends without text-end still goes through the policy before anything is released.
-        for (const id of [...open.keys()]) await release(id, undefined, controller);
+        await closeAll(controller);
       },
     });
   }
 
-  async #guardResult(toolName: string, output: unknown): Promise<unknown> {
+  async #guardResult(toolName: string, output: unknown, toolCallId: unknown): Promise<unknown> {
     const text = typeof output === "string" ? output : JSON.stringify(output);
     if (text === undefined || !text.trim()) return output;
 
@@ -328,7 +354,7 @@ class Guard {
         payload: toolsResult(text),
         direction: "output",
         protocol: "mcp",
-        attributes: { tool: { name: toolName } },
+        attributes: toolAttributes(toolName, toolCallId),
       });
     } catch (error) {
       if (this.#failOpen("tool-result", error)) return output;
@@ -360,7 +386,11 @@ class Guard {
     }
   }
 
-  async *#guardIterableResult(toolName: string, output: AsyncIterable<unknown>): AsyncGenerator<unknown> {
+  async *#guardIterableResult(
+    toolName: string,
+    output: AsyncIterable<unknown>,
+    toolCallId: unknown,
+  ): AsyncGenerator<unknown> {
     // Preliminary outputs reach the UI only. The last one is what the model reads, so that is the one guarded:
     // when the policy changes it, the guarded value is yielded after it and becomes the final output.
     let last: unknown;
@@ -371,7 +401,7 @@ class Guard {
       yield value;
     }
     if (!seen) return;
-    const guarded = await this.#guardResult(toolName, last);
+    const guarded = await this.#guardResult(toolName, last, toolCallId);
     if (guarded !== last) yield guarded;
   }
 
@@ -465,6 +495,13 @@ function toolsResult(text: string): Payload {
 function toolsCall(name: string, input: unknown): Record<string, unknown> {
   const args = input !== null && typeof input === "object" && !Array.isArray(input) ? input : { input };
   return { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } };
+}
+
+// The AI SDK's id for the call, sent as `tool.call_id` so each check names the call it belongs to. Omitted when the call
+// has none; TrustGuard skips an id it does not accept.
+function toolAttributes(name: string, toolCallId: unknown): Record<string, unknown> {
+  const callId = typeof toolCallId === "string" ? toolCallId.trim() : "";
+  return { tool: callId ? { name, call_id: callId } : { name } };
 }
 
 function modelAttributes(model: LanguageModelV4): Record<string, unknown> {

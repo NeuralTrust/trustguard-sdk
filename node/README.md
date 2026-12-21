@@ -114,6 +114,8 @@ const result = streamText({
 
 Steps that continue a tool loop are not evaluated as prompts again: the tool results in them are covered by `tools()`. Wrap MCP tools the same way: `tg.tools(await mcpClient.tools())`.
 
+Tool calls and tool results carry the AI SDK's `toolCallId` as `attributes.tool.call_id`, so each check names the call it belongs to. A call without an id is sent without `call_id`.
+
 A complete Next.js app, with approvals and a live verdict panel, is in [`examples/ai-sdk`](../examples/ai-sdk).
 
 **Streaming.** By default a streamed response is monitored: text streams untouched and is evaluated when the response finishes, so findings reach **Activity** but nothing is enforced. `stream: "buffer"` holds each text block until it ends, evaluates it, then releases it, masked or replaced. That enforces the policy and gives up streaming.

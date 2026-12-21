@@ -322,6 +322,138 @@ describe("stream", () => {
     expect(await run({ status: "block" })).toBe("This response was blocked by policy.");
     expect(await run({ status: "transform", transformed_payload: assistantTurn("Card [MASKED]") })).toBe("Card [MASKED]");
   });
+
+  describe("buffered stream order", () => {
+    const finish: LanguageModelV4StreamPart = { type: "finish", usage, finishReason: { unified: "stop", raw: "stop" } };
+    const failure: LanguageModelV4StreamPart = { type: "error", error: new Error("provider failed") };
+    const start = (id = "1"): LanguageModelV4StreamPart => ({ type: "text-start", id });
+    const delta = (delta: string, id = "1"): LanguageModelV4StreamPart => ({ type: "text-delta", id, delta });
+    const end = (id = "1"): LanguageModelV4StreamPart => ({ type: "text-end", id });
+    const masked = { status: "transform", transformed_payload: assistantTurn("Card [MASKED]") };
+
+    /** The parts the wrapped model's doStream emits, as `type`, `type:id` or `type:id:delta`. */
+    const doStreamParts = async (
+      source: LanguageModelV4StreamPart[],
+      decide: (text: string) => Wire | Error = () => masked,
+    ) => {
+      const { client, bodies } = mockTrustGuard((b) => {
+        if (b.direction !== "output") return { status: "allow" };
+        const messages = b.payload.messages as { content: string }[];
+        return decide(messages[0]!.content);
+      });
+      const model = new MockLanguageModelV4({ doStream: { stream: convertArrayToReadableStream(source) } });
+      const wrapped = wrapLanguageModel({
+        model,
+        middleware: trustguard(client, { ...options, stream: "buffer" }).middleware,
+      });
+      const { stream } = await wrapped.doStream({ prompt: [{ role: "user", content: [{ type: "text", text: "x" }] }] });
+      const parts: string[] = [];
+      const reader = stream.getReader();
+      try {
+        for (let next = await reader.read(); !next.done; next = await reader.read()) {
+          const part = next.value;
+          if (part.type === "text-delta") parts.push(`text-delta:${part.id}:${part.delta}`);
+          else if (part.type === "text-start" || part.type === "text-end") parts.push(`${part.type}:${part.id}`);
+          else if (part.type === "error") parts.push(`error:${(part.error as Error).message}`);
+          else parts.push(part.type);
+        }
+      } catch (error) {
+        parts.push(`threw:${(error as Error).name}`);
+      }
+      return { parts, outputs: bodies.filter((b) => b.direction === "output").length };
+    };
+
+    it("releases text with no text-end through the policy, closed, before finish", async () => {
+      const { parts } = await doStreamParts([{ type: "stream-start", warnings: [] }, start(), delta("Card 4111 1111"), finish]);
+      expect(parts).toEqual(["stream-start", "text-start:1", "text-delta:1:Card [MASKED]", "text-end:1", "finish"]);
+    });
+
+    it("releases text with no text-end before an error", async () => {
+      const { parts } = await doStreamParts([start(), delta("Card 4111 1111"), failure]);
+      expect(parts).toEqual(["text-start:1", "text-delta:1:Card [MASKED]", "text-end:1", "error:provider failed"]);
+
+      const { client } = mockTrustGuard((b) => (b.direction === "output" ? masked : { status: "allow" }));
+      const model = new MockLanguageModelV4({
+        doStream: { stream: convertArrayToReadableStream([start(), delta("Card 4111 1111"), failure]) },
+      });
+      const result = streamText({
+        model: wrapLanguageModel({ model, middleware: trustguard(client, { ...options, stream: "buffer" }).middleware }),
+        prompt: "x",
+        onError: () => {},
+      });
+      const seen: string[] = [];
+      for await (const part of result.fullStream) {
+        if (part.type === "text-delta") seen.push(`text-delta:${part.text}`);
+        else if (part.type === "error") seen.push("error");
+      }
+      expect(seen).toEqual(["text-delta:Card [MASKED]", "error"]);
+    });
+
+    it("still guards text a source sends after an error, with one text-end per block", async () => {
+      const { parts, outputs } = await doStreamParts(
+        [start(), delta("first"), failure, delta("second"), end(), finish],
+        (text) => ({ status: "transform", transformed_payload: assistantTurn(`[${text}]`) }),
+      );
+      expect(parts).toEqual([
+        "text-start:1",
+        "text-delta:1:[first]",
+        "text-end:1",
+        "error:provider failed",
+        "text-start:1",
+        "text-delta:1:[second]",
+        "text-end:1",
+        "finish",
+      ]);
+      expect(outputs).toBe(2);
+    });
+
+    it("drops a late text-end for a block it already ended", async () => {
+      const { parts } = await doStreamParts([start(), delta("Card 4111 1111"), failure, end(), finish]);
+      expect(parts).toEqual(["text-start:1", "text-delta:1:Card [MASKED]", "text-end:1", "error:provider failed", "finish"]);
+    });
+
+    it("ends normal, empty and blocked streams with exactly one finish", async () => {
+      const normal = await doStreamParts(textStream("Card 4111 ", "1111"));
+      expect(normal.parts).toEqual(["stream-start", "text-start:1", "text-delta:1:Card [MASKED]", "text-end:1", "finish"]);
+
+      const empty = await doStreamParts([start(), end(), finish]);
+      expect(empty).toEqual({ parts: ["text-start:1", "text-end:1", "finish"], outputs: 0 });
+
+      const blocked = await doStreamParts([start(), delta("bad"), finish], () => ({ status: "block" }));
+      expect(blocked.parts).toEqual([
+        "text-start:1",
+        "text-delta:1:This response was blocked by policy.",
+        "text-end:1",
+        "finish",
+      ]);
+    });
+
+    it("fails closed without releasing the text, and still forwards the provider's error", async () => {
+      const down = () => new Error("down");
+      const ended = await doStreamParts([start(), delta("Card 4111 1111"), finish], down);
+      expect(ended.parts).toEqual(["threw:TrustGuardAPIError"]);
+
+      const failed = await doStreamParts([start(), delta("Card 4111 1111"), failure], down);
+      expect(failed.parts).toEqual(["error:provider failed", "threw:TrustGuardAPIError"]);
+    });
+
+    it("closes every interleaved block before finish", async () => {
+      const { parts, outputs } = await doStreamParts(
+        [start("1"), start("2"), delta("a", "1"), delta("b", "2"), delta("c", "1"), finish],
+        (text) => ({ status: "transform", transformed_payload: assistantTurn(text.toUpperCase()) }),
+      );
+      expect(parts).toEqual([
+        "text-start:1",
+        "text-delta:1:AC",
+        "text-end:1",
+        "text-start:2",
+        "text-delta:2:B",
+        "text-end:2",
+        "finish",
+      ]);
+      expect(outputs).toBe(2);
+    });
+  });
 });
 
 describe("toolApproval", () => {
@@ -334,8 +466,34 @@ describe("toolApproval", () => {
       payload: { jsonrpc: "2.0", method: "tools/call", params: { name: "send_email", arguments: { to: "a@b.com" } } },
       direction: "input",
       protocol: "mcp",
-      attributes: { tool: { name: "send_email" }, source: { application: "vercel-ai-sdk" } },
+      attributes: { tool: { name: "send_email", call_id: "c1" }, source: { application: "vercel-ai-sdk" } },
     });
+  });
+
+  it("sends each call's id, so two identical calls stay distinct", async () => {
+    const { client, bodies } = mockTrustGuard();
+    const tg = trustguard(client, options);
+    await tg.toolApproval({ toolCall: { ...call, toolCallId: "call-A" } });
+    await tg.toolApproval({ toolCall: { ...call, toolCallId: "call-B" } });
+    expect(bodies.map((b) => b.attributes?.tool)).toEqual([
+      { name: "send_email", call_id: "call-A" },
+      { name: "send_email", call_id: "call-B" },
+    ]);
+  });
+
+  it("omits call_id when the call has no id, and never takes one from the options", async () => {
+    const { client, bodies } = mockTrustGuard();
+    const tg = trustguard(client, { ...options, attributes: { tool: { call_id: "static" } } });
+    await tg.toolApproval({ toolCall: { ...call, toolCallId: "" } });
+    await tg.toolApproval({ toolCall: { ...call, toolCallId: "  " } });
+    await tg.toolApproval({ toolCall: { toolName: "send_email", input: {} } as unknown as typeof call });
+    await tg.toolApproval({ toolCall: call });
+    expect(bodies.map((b) => b.attributes?.tool)).toEqual([
+      { name: "send_email" },
+      { name: "send_email" },
+      { name: "send_email" },
+      { name: "send_email", call_id: "c1" },
+    ]);
   });
 
   it("maps block, ask and transform onto approval statuses", async () => {
@@ -415,9 +573,48 @@ describe("tools", () => {
     expect(bodies[0]).toMatchObject({
       direction: "output",
       protocol: "mcp",
-      attributes: { tool: { name: "search" } },
+      attributes: { tool: { name: "search", call_id: "c1" } },
     });
     expect(bodies[0]!.payload).toEqual(toolsResult('{"hits":2}'));
+  });
+
+  it("omits call_id when execute gets no toolCallId", async () => {
+    const { client, bodies } = mockTrustGuard();
+    const tools = trustguard(client, options).tools({
+      search: tool({ inputSchema: schema, execute: async () => ({ hits: 2 }) }),
+    });
+    await tools.search.execute!({ q: "x" }, { ...exec, toolCallId: undefined as unknown as string });
+    expect(bodies[0]!.attributes?.tool).toEqual({ name: "search" });
+  });
+
+  it("sends the same call id on the approval and the result of one call", async () => {
+    const { client, bodies } = mockTrustGuard();
+    const tg = trustguard(client, options);
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        {
+          content: [{ type: "tool-call", toolCallId: "call_7", toolName: "search", input: '{"q":"x"}' }],
+          finishReason: { unified: "tool-calls", raw: "tool_calls" },
+          usage,
+          warnings: [],
+        },
+        textResult("Two hits."),
+      ],
+    });
+
+    await generateText({
+      model: wrapLanguageModel({ model, middleware: tg.middleware }),
+      tools: tg.tools({ search: tool({ inputSchema: schema, execute: async () => ({ hits: 2 }) }) }),
+      toolApproval: tg.toolApproval,
+      stopWhen: isStepCount(3),
+      prompt: "Search x",
+    });
+
+    const mcp = bodies.filter((b) => b.protocol === "mcp");
+    expect(mcp.map((b) => [b.direction, b.attributes?.tool])).toEqual([
+      ["input", { name: "search", call_id: "call_7" }],
+      ["output", { name: "search", call_id: "call_7" }],
+    ]);
   });
 
   it("withholds a blocked result and masks a transformed one", async () => {
@@ -449,10 +646,11 @@ describe("tools", () => {
   });
 
   it("guards the final value of a streaming tool", async () => {
-    const tools = trustguard(
-      mockTrustGuard(() => ({ status: "transform", transformed_payload: toolsResult("done [MASKED]") })).client,
-      options,
-    ).tools({
+    const { client, bodies } = mockTrustGuard(() => ({
+      status: "transform",
+      transformed_payload: toolsResult("done [MASKED]"),
+    }));
+    const tools = trustguard(client, options).tools({
       job: tool({
         inputSchema: schema,
         async *execute() {
@@ -465,6 +663,7 @@ describe("tools", () => {
     const values: unknown[] = [];
     for await (const v of tools.job.execute!({ q: "x" }, exec) as AsyncIterable<unknown>) values.push(v);
     expect(values).toEqual(["working", "done alex@acme.com", "done [MASKED]"]);
+    expect(bodies[0]!.attributes?.tool).toEqual({ name: "job", call_id: "c1" });
   });
 
   it("hands a withheld result to the model as a tool error", async () => {
