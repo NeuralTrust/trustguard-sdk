@@ -22,7 +22,7 @@ npm test       # vitest
 npm run build  # tsup (ESM + CJS + d.ts)
 ```
 
-Node.js 18+ required. The package has zero runtime dependencies — please keep it that way.
+Node.js 22.20+ or 24.5+ required. The package has zero runtime dependencies — please keep it that way.
 
 ### Python (`python/`)
 
@@ -45,7 +45,7 @@ go vet ./...
 go test -race ./...
 ```
 
-Go 1.22+. The module is stdlib-only — please keep it dependency-free.
+Go 1.24+. The module is stdlib-only — please keep it dependency-free.
 
 ## Pull requests
 
