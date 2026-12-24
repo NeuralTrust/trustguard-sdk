@@ -112,10 +112,10 @@ describe("prompt", () => {
     expect(model.doGenerateCalls).toHaveLength(0);
   });
 
-  it("sends the masked prompt when the policy transforms it", async () => {
+  it.each(["transform", "ask"])("sends the masked prompt when a verdict of %s carries one", async (status) => {
     const { client } = mockTrustGuard((b) =>
       b.direction === "input"
-        ? { status: "transform", transformed_payload: { input: "My email is [MASKED_EMAIL]" } }
+        ? { status, transformed_payload: { input: "My email is [MASKED_EMAIL]" } }
         : { status: "allow" },
     );
     const model = new MockLanguageModelV4({ doGenerate: textResult("ok") });
@@ -140,17 +140,17 @@ describe("prompt", () => {
     expect(model.doGenerateCalls).toHaveLength(0);
   });
 
-  it("treats ask as block unless promptAsk is allow", async () => {
+  it("lets an ask on the prompt go on unless promptAsk is block", async () => {
     const decide = (b: Body): Wire => (b.direction === "input" ? { status: "ask" } : { status: "allow" });
 
     const blocked = new MockLanguageModelV4({ doGenerate: textResult("never") });
-    const tgBlock = trustguard(mockTrustGuard(decide).client, options);
+    const tgBlock = trustguard(mockTrustGuard(decide).client, { ...options, promptAsk: "block" });
     await expect(
       generateText({ model: wrapLanguageModel({ model: blocked, middleware: tgBlock.middleware }), prompt: "x" }),
     ).rejects.toBeInstanceOf(TrustGuardBlockedError);
 
     const allowed = new MockLanguageModelV4({ doGenerate: textResult("ok") });
-    const tgAllow = trustguard(mockTrustGuard(decide).client, { ...options, promptAsk: "allow" });
+    const tgAllow = trustguard(mockTrustGuard(decide).client, options);
     const result = await generateText({
       model: wrapLanguageModel({ model: allowed, middleware: tgAllow.middleware }),
       prompt: "x",
@@ -506,6 +506,7 @@ describe("toolApproval", () => {
     });
     expect(await approve({ status: "ask" })).toEqual({ type: "user-approval", reason: "TrustGuard requires approval" });
     expect(await approve({ status: "ask" }, { toolAsk: "deny" })).toMatchObject({ type: "denied" });
+    expect(await approve({ status: "ask", transformed_payload: { input: "[MASKED]" } })).toMatchObject({ type: "denied" });
     expect(await approve({ status: "transform" })).toMatchObject({ type: "denied" });
     expect(await approve({ status: "report" })).toBeUndefined();
   });
