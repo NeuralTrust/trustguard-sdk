@@ -28,8 +28,8 @@ export interface TrustGuardAISDKOptions {
    * - `"buffer"`: each text block is held until it ends, evaluated, then released, redacted or replaced. Enforces the policy at the cost of streaming.
    */
   stream?: "monitor" | "buffer";
-  /** What an `ask` verdict on the prompt does. The model call has no one to ask, so the default is `"block"`. */
-  promptAsk?: "block" | "allow";
+  /** What an `ask` verdict on the prompt does. The model call has no one to ask, so by default (`"allow"`) it goes on. */
+  promptAsk?: "allow" | "block";
   /** What an `ask` verdict on a tool call does. The default, `"user-approval"`, asks the user through the AI SDK approval flow. */
   toolAsk?: "user-approval" | "deny";
   /** Text that replaces a response the policy blocked. */
@@ -144,15 +144,12 @@ class Guard {
       case "block":
         return { type: "denied", reason: reasonFor(response, "Blocked by TrustGuard") };
       case "ask":
+        if (response.transformedPayload) return maskedArguments(response);
         return this.#options.toolAsk === "deny"
           ? { type: "denied", reason: reasonFor(response, "TrustGuard requires approval") }
           : { type: "user-approval", reason: reasonFor(response, "TrustGuard requires approval") };
       case "transform":
-        // Approval cannot rewrite the arguments, and running the call unredacted would leak what the policy masks.
-        return {
-          type: "denied",
-          reason: reasonFor(response, "Blocked by TrustGuard because the arguments contain data the policy masks"),
-        };
+        return maskedArguments(response);
       default:
         return undefined;
     }
@@ -200,11 +197,12 @@ class Guard {
       throw error;
     }
 
-    const status = response.status === "ask" && this.#options.promptAsk !== "allow" ? "block" : response.status;
-    if (status === "block") {
+    const { status } = response;
+    if (status === "block" || (status === "ask" && this.#options.promptAsk === "block")) {
       throw new TrustGuardBlockedError("input", response, reasonFor(response, "Prompt blocked by TrustGuard"));
     }
-    if (status !== "transform") return params;
+    // An ask that goes on still carries what another policy masked in the same prompt.
+    if (status !== "transform" && !(status === "ask" && response.transformedPayload)) return params;
 
     const masked = transformedText(response, sentInput);
     if (masked === undefined) {
@@ -506,6 +504,14 @@ function toolAttributes(name: string, toolCallId: unknown): Record<string, unkno
 
 function modelAttributes(model: LanguageModelV4): Record<string, unknown> {
   return { model: { name: model.modelId, provider: model.provider } };
+}
+
+/** Approval cannot rewrite the arguments, and running the call unredacted would leak what the policy masks. */
+function maskedArguments(response: GuardResponse): ToolApprovalStatus {
+  return {
+    type: "denied",
+    reason: reasonFor(response, "Blocked by TrustGuard because the arguments contain data the policy masks"),
+  };
 }
 
 /** `reason`, followed by the gate or detector that produced the verdict when the response names one. */

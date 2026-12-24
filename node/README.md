@@ -105,7 +105,7 @@ const result = streamText({
 
 | Piece | Guards | Block | Transform | Ask |
 |---|---|---|---|---|
-| `middleware` | The user turn, before the model call | Throws `TrustGuardBlockedError` | Sends the masked text | Blocks, or passes with `promptAsk: "allow"` |
+| `middleware` | The user turn, before the model call | Throws `TrustGuardBlockedError` | Sends the masked text | Passes, or blocks with `promptAsk: "block"` |
 | `middleware` | The response | Replaces it with `blockedMessage` | Replaces it with the masked text | Not evaluated on output |
 | `toolApproval` | Each tool call, before it runs | Denied, with the policy as the reason | Denied: approval cannot rewrite the arguments | `user-approval`, or denied with `toolAsk: "deny"` |
 | `tools()` | Each tool result, before the model reads it | The tool fails with `TrustGuardBlockedError`, which the model sees as a tool error | Returns the masked result | Not evaluated on output |
