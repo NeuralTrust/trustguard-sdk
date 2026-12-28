@@ -12,6 +12,7 @@ from ._models import Attachment, GuardResponse, build_payload
 
 _EVALUATE_PATH = "/v1/evaluate"
 _DEFAULT_TIMEOUT = 10.0
+_NO_VERDICT = "the response carries no TrustGuard verdict, check base_url"
 
 
 def _validate_config(base_url: str, api_key: str) -> str:
@@ -30,7 +31,18 @@ def _headers(api_key: str) -> dict[str, str]:
 def _parse(response: httpx.Response) -> GuardResponse:
     if response.status_code < 200 or response.status_code >= 300:
         raise TrustGuardAPIError.from_response(response)
-    return GuardResponse.from_wire(response.json())
+    try:
+        wire = response.json()
+    except ValueError:
+        wire = None
+    if not isinstance(wire, dict):
+        wire = {}
+    status = wire.get("status")
+    if not isinstance(status, str) or not status:
+        raise TrustGuardAPIError(
+            response.status_code, _NO_VERDICT, wire.get("trace_id", ""), wire.get("request_id", "")
+        )
+    return GuardResponse.from_wire(wire)
 
 
 class TrustGuard:
@@ -64,7 +76,8 @@ class TrustGuard:
     ) -> GuardResponse:
         """Evaluate ``payload`` against the collector's policy.
 
-        Raises :class:`TrustGuardAPIError` on non-2xx responses.
+        Raises :class:`TrustGuardAPIError` on non-2xx responses and on a 2xx that
+        carries no verdict, so an unchecked call never reads as allowed.
         """
         body = build_payload(
             payload,
@@ -127,7 +140,8 @@ class AsyncTrustGuard:
     ) -> GuardResponse:
         """Evaluate ``payload`` against the collector's policy.
 
-        Raises :class:`TrustGuardAPIError` on non-2xx responses.
+        Raises :class:`TrustGuardAPIError` on non-2xx responses and on a 2xx that
+        carries no verdict, so an unchecked call never reads as allowed.
         """
         body = build_payload(
             payload,

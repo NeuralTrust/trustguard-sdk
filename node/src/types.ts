@@ -69,7 +69,7 @@ export interface Finding {
  * block when `status` is "block" (`isBlocked` is the convenience signal).
  */
 export interface GuardResponse {
-  /** Most restrictive verdict: "allow", "block", "transform", "report", or "" when omitted. */
+  /** Most restrictive verdict: "allow", "block", "transform" or "report". Never empty. */
   status: string;
   /** Convenience flag: true when `status === "block"`. */
   isBlocked: boolean;

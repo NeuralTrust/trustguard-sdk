@@ -78,14 +78,14 @@ response = client.guard(
 
 | Field | Meaning |
 |---|---|
-| `status` | Most restrictive verdict: `allow`, `block`, `transform`, `report`, or empty when omitted. `is_blocked` is `True` when it is `block` |
+| `status` | Most restrictive verdict: `allow`, `block`, `transform` or `report`. `is_blocked` is `True` when it is `block` |
 | `findings` | Nested findings: `source` / `signal` / `outcome` / `evidence` (observational runs omit `signal`/`outcome`) |
 | `transformed_payload` | The payload as rewritten by in-flight masking, `None` when untouched |
 | `trace_id` / `request_id` | Correlation ids for TrustGuard telemetry |
 
 ### Errors
 
-Non-2xx responses raise `TrustGuardAPIError` with `status_code`, `message`, `trace_id` and `request_id`. Transport failures (timeouts, connection errors) raise the underlying `httpx` exceptions. The default timeout is 10 seconds (`timeout=` to change it); pass `http_client=` to supply your own configured `httpx.Client` / `httpx.AsyncClient`.
+Non-2xx responses raise `TrustGuardAPIError` with `status_code`, `message`, `trace_id` and `request_id`. So does a 2xx without a verdict, which usually means `base_url` points at something other than TrustGuard. Transport failures (timeouts, connection errors) raise the underlying `httpx` exceptions. The default timeout is 10 seconds (`timeout=` to change it); pass `http_client=` to supply your own configured `httpx.Client` / `httpx.AsyncClient`.
 
 ## Documentation
 

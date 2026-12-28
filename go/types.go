@@ -131,8 +131,8 @@ func (f Finding) AppliedAction() string {
 // the caller enforces: block when Status is "block".
 type GuardResponse struct {
 	// Status is the most restrictive verdict across the findings and any
-	// short-circuiting gate: "allow", "block", "transform", "report", or empty
-	// when omitted.
+	// short-circuiting gate: "allow", "block", "transform" or "report".
+	// Never empty.
 	Status string `json:"status"`
 	// TransformedPayload is the payload as rewritten by in-flight masking, nil when untouched.
 	TransformedPayload map[string]any `json:"transformed_payload"`

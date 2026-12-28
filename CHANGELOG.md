@@ -9,6 +9,10 @@ All notable changes to the TrustGuard SDKs are documented here, per package. The
 
 ## Node (`@neuraltrust/trustguard-sdk`)
 
+### Unreleased
+
+- Fix a `200` without a TrustGuard verdict being read as allowed, for example when the base URL points at another service. `guard` now throws `TrustGuardAPIError`. In `@neuraltrust/trustguard-sdk/ai-sdk`, `failMode` decides what happens next.
+
 ### 0.1.7 — 2026-12-24
 
 - `@neuraltrust/trustguard-sdk/ai-sdk`: an `ask` verdict on the prompt goes on by default, because a model call has no one to ask. Pass `promptAsk: "block"` to keep blocking. A prompt another policy masked is still sent masked.
@@ -34,6 +38,10 @@ All notable changes to the TrustGuard SDKs are documented here, per package. The
 
 ## Python (`trustguard-sdk`)
 
+### Unreleased
+
+- Fix a `200` without a TrustGuard verdict being read as allowed, for example when the base URL points at another service. `guard` now raises `TrustGuardAPIError`. A body that is not JSON raises it too, instead of a `ValueError`.
+
 ### 0.1.3 — Unreleased
 
 - Rename PyPI distribution from `neuraltrust-trustguard` to `trustguard-sdk` (import path remains `trustguard`).
@@ -47,6 +55,10 @@ All notable changes to the TrustGuard SDKs are documented here, per package. The
 - Initial release notes kept for Node/Go packages still unreleased under their own tags.
 
 ## Go (`github.com/NeuralTrust/trustguard-sdk/go`)
+
+### Unreleased
+
+- Fix a `200` without a TrustGuard verdict being read as allowed, for example when the base URL points at another service. `Guard` now returns `*APIError`. A body that is not JSON returns it too, instead of a decoding error.
 
 ### go/v0.1.0 — Unreleased
 

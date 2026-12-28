@@ -82,7 +82,7 @@ The `payload` is the content to evaluate (e.g. `{ input: "..." }` or provider-sh
 | `attributes` | Extra context: `user` (`id`, `email`) is the end user, matched to an identity by `email`; `content_type` overrides the payload content type |
 | attachments | Documents (base64-encoded into `payload.attachments`, or a `url`) for file-aware plugins |
 
-And every response carries `status` (`block`/`transform`/`report`/empty), the full `findings` list (each with its own `status`, `policy_id`, `detector_id`, `action`), the `transformed_payload` when a masking plugin rewrote content, and `trace_id`/`request_id` for support and telemetry.
+And every response carries `status` (`allow`/`block`/`transform`/`report`), the full `findings` list (each with its own `status`, `policy_id`, `detector_id`, `action`), the `transformed_payload` when a masking plugin rewrote content, and `trace_id`/`request_id` for support and telemetry.
 
 ## Releasing
 
