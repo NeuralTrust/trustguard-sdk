@@ -78,8 +78,8 @@ The `payload` is the content to evaluate (e.g. `{ input: "..." }` or provider-sh
 | `direction` | `input` (default) evaluates what goes *into* the model, `output` what comes back |
 | `protocol` | `all` (default), `llm`, `mcp`, or `a2a` — scopes which rules run |
 | `session_id` | Groups multi-turn conversations for session-aware detections |
-| `consumer_id` | Identifies the end user behind the request |
-| `attributes` | Routing hints, e.g. `content_type` to override the payload content type |
+| `consumer_id` | The app or agent making the request, e.g. `support-bot` |
+| `attributes` | Extra context: `user` (`id`, `email`) is the end user, matched to an identity by `email`; `content_type` overrides the payload content type |
 | attachments | Documents (base64-encoded into `payload.attachments`, or a `url`) for file-aware plugins |
 
 And every response carries `status` (`block`/`transform`/`report`/empty), the full `findings` list (each with its own `status`, `policy_id`, `detector_id`, `action`), the `transformed_payload` when a masking plugin rewrote content, and `trace_id`/`request_id` for support and telemetry.

@@ -16,11 +16,11 @@ export type GuardPhase = "input" | "output" | "tool-call" | "tool-result";
 
 /** Options for {@link trustguard}. Create one instance per request so every evaluation carries the right user. */
 export interface TrustGuardAISDKOptions {
-  /** The end user the request runs for. Findings are grouped under it and gates match it as `consumer.id`. */
+  /** The app or agent making the request, e.g. `support-bot`. The end user goes in `attributes.user`. */
   consumerId?: string;
   /** The conversation key. Without it TrustGuard synthesises one per evaluation and turns lose their grouping. */
   sessionId?: string;
-  /** Extra attributes merged into every evaluation, for gates and rule conditions. */
+  /** Attributes merged into every evaluation, for gates and rule conditions. `user` (`{ id, email }`) is the end user. */
   attributes?: Record<string, unknown>;
   /**
    * How streamed responses are guarded.
@@ -82,7 +82,11 @@ const DEFAULT_BLOCKED_MESSAGE = "This response was blocked by policy.";
  * Connects a TrustGuard client to the Vercel AI SDK.
  *
  * ```ts
- * const tg = trustguard(client, { consumerId: user.id, sessionId: chatId });
+ * const tg = trustguard(client, {
+ *   consumerId: "support-bot",
+ *   sessionId: chatId,
+ *   attributes: { user: { id: user.id, email: user.email } },
+ * });
  * streamText({
  *   model: wrapLanguageModel({ model, middleware: tg.middleware }),
  *   tools: tg.tools(tools),

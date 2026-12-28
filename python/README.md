@@ -53,8 +53,11 @@ response = client.guard(
     direction="output",            # "input" (default) or "output"
     protocol="llm",                # "all" (default), "llm", "mcp", or "a2a"
     session_id="conversation-42",  # groups multi-turn traffic
-    consumer_id="user-7",          # the end user behind the request
-    attributes={"content_type": "text/plain"},  # routing hints
+    consumer_id="support-bot",     # the app or agent making the request
+    attributes={
+        "user": {"id": "user-7", "email": "alex@acme.com"},  # the end user
+        "content_type": "text/plain",  # overrides the payload content type
+    },
 )
 ```
 
