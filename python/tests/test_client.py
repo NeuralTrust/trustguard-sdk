@@ -174,6 +174,55 @@ def test_guard_raises_api_error(status: int, body: str, expected_message: str) -
     assert exc_info.value.message == expected_message
 
 
+NO_VERDICT_BODIES = [
+    "<!doctype html><title>Console</title>",
+    "",
+    "{}",
+    "null",
+    "[]",
+    '{"message": "ok"}',
+    '{"status": ""}',
+    '{"status": 200}',
+]
+
+
+@respx.mock
+@pytest.mark.parametrize("body", NO_VERDICT_BODIES)
+def test_guard_raises_on_2xx_without_verdict(body: str) -> None:
+    respx.post(EVALUATE_URL).mock(return_value=httpx.Response(200, text=body))
+
+    with TrustGuard(BASE_URL, "key") as client, pytest.raises(TrustGuardAPIError) as exc_info:
+        client.guard({"input": "hi"})
+
+    assert exc_info.value.status_code == 200
+    assert "no TrustGuard verdict" in exc_info.value.message
+
+
+@respx.mock
+def test_guard_without_verdict_keeps_correlation_ids() -> None:
+    respx.post(EVALUATE_URL).mock(
+        return_value=httpx.Response(200, json={"trace_id": "t-4", "request_id": "r-4"})
+    )
+
+    with TrustGuard(BASE_URL, "key") as client, pytest.raises(TrustGuardAPIError) as exc_info:
+        client.guard({"input": "hi"})
+
+    assert exc_info.value.trace_id == "t-4"
+    assert exc_info.value.request_id == "r-4"
+
+
+@respx.mock
+@pytest.mark.parametrize("status", ["allow", "report", "skip", "transform", "ask", "block"])
+def test_guard_returns_every_verdict(status: str) -> None:
+    respx.post(EVALUATE_URL).mock(return_value=httpx.Response(200, json={**OK_BODY, "status": status}))
+
+    with TrustGuard(BASE_URL, "key") as client:
+        response = client.guard({"input": "hi"})
+
+    assert response.status == status
+    assert response.is_blocked is (status == "block")
+
+
 def test_guard_requires_payload() -> None:
     with TrustGuard(BASE_URL, "key") as client, pytest.raises(ValueError):
         client.guard(None)  # type: ignore[arg-type]
@@ -208,3 +257,15 @@ async def test_async_guard_raises_api_error() -> None:
     assert exc_info.value.status_code == 403
     assert exc_info.value.trace_id == "t-3"
     assert exc_info.value.request_id == "r-3"
+
+
+@respx.mock
+@pytest.mark.parametrize("body", NO_VERDICT_BODIES)
+async def test_async_guard_raises_on_2xx_without_verdict(body: str) -> None:
+    respx.post(EVALUATE_URL).mock(return_value=httpx.Response(200, text=body))
+
+    async with AsyncTrustGuard(BASE_URL, "key") as client:
+        with pytest.raises(TrustGuardAPIError) as exc_info:
+            await client.guard({"input": "hi"})
+
+    assert exc_info.value.status_code == 200
