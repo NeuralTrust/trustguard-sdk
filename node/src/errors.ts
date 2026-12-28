@@ -1,7 +1,8 @@
 /**
- * A non-2xx response from the TrustGuard API, carrying the status code and the
- * correlation ids needed to chase the request in telemetry. Transport-level
- * failures (network errors, timeouts) are thrown as-is instead.
+ * A non-2xx response from the TrustGuard API, or a 2xx that carries no verdict,
+ * with the status code and the correlation ids needed to chase the request in
+ * telemetry. Transport-level failures (network errors, timeouts) are thrown
+ * as-is instead.
  */
 export class TrustGuardAPIError extends Error {
   readonly status: number;

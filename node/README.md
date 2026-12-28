@@ -58,14 +58,14 @@ const response = await client.guard({
 
 | Field | Meaning |
 |---|---|
-| `status` | Most restrictive verdict: `allow`, `block`, `transform`, `report`, or `""` when omitted. `isBlocked` is `true` when it is `block` |
+| `status` | Most restrictive verdict: `allow`, `block`, `transform` or `report`. `isBlocked` is `true` when it is `block` |
 | `findings` | Nested findings: `source` / `signal` / `outcome` / `evidence` (observational runs omit `signal`/`outcome`) |
 | `transformedPayload` | The payload as rewritten by in-flight masking, `null` when untouched |
 | `traceId` / `requestId` | Correlation ids for TrustGuard telemetry |
 
 ### Errors
 
-Non-2xx responses throw `TrustGuardAPIError` with `status`, `traceId` and `requestId`. Transport failures (timeouts, connection errors) throw the underlying `fetch` errors. The default timeout is 10 seconds (`timeoutMs` to change it); pass `fetch` to supply a custom implementation.
+Non-2xx responses throw `TrustGuardAPIError` with `status`, `traceId` and `requestId`. So does a 2xx without a verdict, which usually means `baseUrl` points at something other than TrustGuard. Transport failures (timeouts, connection errors) throw the underlying `fetch` errors. The default timeout is 10 seconds (`timeoutMs` to change it); pass `fetch` to supply a custom implementation.
 
 ```typescript
 import { TrustGuardAPIError } from "@neuraltrust/trustguard-sdk";
