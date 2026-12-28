@@ -12,6 +12,10 @@ All notable changes to the TrustGuard SDKs are documented here, per package. The
 ### Unreleased
 
 - **Breaking:** require Node.js 22.20+ or 24.5+ (`engines`), up from 18+. Official builds of these versions bundle OpenSSL 3.5, so calls to TrustGuard offer the hybrid post-quantum key exchange `X25519MLKEM768` by default. Node 18 and 20 are end of life. npm and pnpm warn on older versions; Yarn 1 refuses to install. Release as 0.2.0.
+
+### 0.1.7 — 2026-12-24
+
+- `@neuraltrust/trustguard-sdk/ai-sdk`: an `ask` verdict on the prompt goes on by default, because a model call has no one to ask. Pass `promptAsk: "block"` to keep blocking. A prompt another policy masked is still sent masked.
 - Fix `@neuraltrust/trustguard-sdk/ai-sdk` tool checks: tool calls and tool results now send the AI SDK's `toolCallId` as `attributes.tool.call_id`, so each check names the call it belongs to. A call without an id is sent without `call_id`.
 
 ### 0.1.6 — 2026-10-28
