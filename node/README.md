@@ -38,8 +38,11 @@ const response = await client.guard({
   direction: "output",                // "input" (default) or "output"
   protocol: "llm",                    // "all" (default), "llm", "mcp", or "a2a"
   sessionId: "conversation-42",       // groups multi-turn traffic
-  consumerId: "user-7",               // the end user behind the request
-  attributes: { content_type: "text/plain" }, // routing hints
+  consumerId: "support-bot",          // the app or agent making the request
+  attributes: {
+    user: { id: "user-7", email: "alex@acme.com" }, // the end user
+    content_type: "text/plain",       // overrides the payload content type
+  },
 });
 ```
 
@@ -92,7 +95,11 @@ import { trustguard } from "@neuraltrust/trustguard-sdk/ai-sdk";
 const client = new TrustGuard({ baseUrl: process.env.TRUSTGUARD_BASE_URL!, apiKey: process.env.TRUSTGUARD_API_KEY! });
 
 // One instance per request, so every evaluation carries the user and the conversation.
-const tg = trustguard(client, { consumerId: user.id, sessionId: chatId });
+const tg = trustguard(client, {
+  consumerId: "support-bot", // the app or agent making the request
+  sessionId: chatId,
+  attributes: { user: { id: user.id, email: user.email } }, // the end user
+});
 
 const result = streamText({
   model: wrapLanguageModel({ model: openai("gpt-5.2"), middleware: tg.middleware }),

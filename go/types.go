@@ -50,9 +50,11 @@ type GuardRequest struct {
 	Protocol Protocol `json:"protocol,omitempty"`
 	// SessionID groups multi-turn traffic; the server synthesises one when empty.
 	SessionID string `json:"session_id,omitempty"`
-	// ConsumerID identifies the end user on whose behalf the request runs.
+	// ConsumerID identifies the app or agent making the request, e.g. "support-bot".
+	// The end user goes in Attributes["user"].
 	ConsumerID string `json:"consumer_id,omitempty"`
-	// Attributes carries optional routing hints; see the Attributes* constants.
+	// Attributes carries optional context: "user" is the end user, a map with "id" and
+	// "email", and AttributesContentType overrides the payload content type.
 	Attributes map[string]any `json:"attributes,omitempty"`
 }
 

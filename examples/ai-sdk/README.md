@@ -42,14 +42,14 @@ Assign a policy to the collector with these rules, in **Enforce** mode, to see e
 | **Tool result masked** | Output: DLP for emails and phone numbers, Transform, for protocol MCP | `readPage` returns the page with the contacts masked |
 | **Approval requested** | Input gate: tool name is `sendEmail`, Ask | The call waits for **Allow** or **Deny** in the chat |
 
-Every evaluation also lands in **Activity**, under the consumer `demo-user` and one session per chat.
+Every evaluation also lands in **Activity**, with `ai-sdk-example` as the agent, `demo-user@example.com` as the user, and one session per chat.
 
 ## What to notice
 
 - **Blocks are visible.** The AI SDK hides error messages from the browser. The route passes a `TrustGuardBlockedError` message through, and only that one.
 - **Approvals are signed.** The answer to an approval comes back in the message history the browser sends. `experimental_toolApprovalSecret` makes the AI SDK sign each request, so a client cannot approve a call the server never asked about or change its arguments. When the answer arrives, the AI SDK calls `toolApproval` again, so a call the policy now blocks stays denied even after the user allowed it. That is the second `tool-call` verdict in the panel.
 - **The verdict panel is optional.** It is `onVerdict` writing a transient data part into the UI stream. Remove it and the guard works the same.
-- **The user is hard-coded.** Replace `demo-user` in the route with the signed-in user, so findings are grouped per person.
+- **The user is hard-coded.** Replace `user` in the route with the signed-in user's `id` and `email`, so findings name the right person.
 
 ## Streaming
 

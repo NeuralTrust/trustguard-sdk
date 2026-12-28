@@ -55,8 +55,11 @@ resp, err := client.Guard(ctx, trustguard.GuardRequest{
 	Direction:  trustguard.DirectionOutput, // input (default) or output
 	Protocol:   trustguard.ProtocolLLM,     // all (default), llm, mcp, or a2a
 	SessionID:  "conversation-42",          // groups multi-turn traffic
-	ConsumerID: "user-7",                   // the end user behind the request
-	Attributes: map[string]any{"content_type": "text/plain"}, // routing hints
+	ConsumerID: "support-bot",              // the app or agent making the request
+	Attributes: map[string]any{
+		"user":         map[string]any{"id": "user-7", "email": "alex@acme.com"}, // the end user
+		"content_type": "text/plain",                                             // overrides the payload content type
+	},
 })
 ```
 
