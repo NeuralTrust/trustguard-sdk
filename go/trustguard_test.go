@@ -58,7 +58,7 @@ func TestGuard_SendsExpectedRequest(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&got.payload); err != nil {
 			t.Errorf("decoding request body: %v", err)
 		}
-		_ = json.NewEncoder(w).Encode(GuardResponse{})
+		_ = json.NewEncoder(w).Encode(GuardResponse{Status: "allow"})
 	}))
 	defer srv.Close()
 
@@ -108,7 +108,7 @@ func TestGuard_OmitsEmptyOptionalFields(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Errorf("decoding request body: %v", err)
 		}
-		_ = json.NewEncoder(w).Encode(GuardResponse{})
+		_ = json.NewEncoder(w).Encode(GuardResponse{Status: "allow"})
 	}))
 	defer srv.Close()
 
@@ -223,6 +223,85 @@ func TestGuard_APIErrors(t *testing.T) {
 			}
 			if apiErr.Message != tt.wantMessage {
 				t.Errorf("message = %q, want %q", apiErr.Message, tt.wantMessage)
+			}
+		})
+	}
+}
+
+func TestGuard_NoVerdict(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+		want APIError
+	}{
+		{name: "html", body: "<!doctype html><title>Console</title>"},
+		{name: "empty body", body: ""},
+		{name: "empty object", body: "{}"},
+		{name: "null", body: "null"},
+		{name: "array", body: "[]"},
+		{name: "json from another api", body: `{"message":"ok"}`},
+		{name: "empty status", body: `{"status":""}`},
+		{name: "status that is not text", body: `{"status":200}`},
+		{name: "keeps correlation ids", body: `{"trace_id":"t-4","request_id":"r-4"}`, want: APIError{TraceID: "t-4", RequestID: "r-4"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer srv.Close()
+
+			c, _ := New(srv.URL, "key")
+			resp, err := c.Guard(context.Background(), GuardRequest{Payload: map[string]any{"input": "hi"}})
+
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("expected *APIError, got response %v and error %v", resp, err)
+			}
+			tt.want.StatusCode = http.StatusOK
+			tt.want.Message = noVerdict
+			if *apiErr != tt.want {
+				t.Errorf("error = %+v, want %+v", *apiErr, tt.want)
+			}
+		})
+	}
+}
+
+func TestGuard_UndecodableVerdict(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"allow","findings":"x"}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, "key")
+	if resp, err := c.Guard(context.Background(), GuardRequest{Payload: map[string]any{"input": "hi"}}); err == nil {
+		t.Fatalf("expected a decoding error, got response %v", resp)
+	}
+}
+
+func TestGuard_ReturnsEveryVerdict(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{"allow", "report", "skip", "transform", "ask", "block"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"status":"` + status + `","findings":[]}`))
+			}))
+			defer srv.Close()
+
+			c, _ := New(srv.URL, "key")
+			resp, err := c.Guard(context.Background(), GuardRequest{Payload: map[string]any{"input": "hi"}})
+			if err != nil {
+				t.Fatalf("Guard: %v", err)
+			}
+			if resp.Status != status {
+				t.Errorf("status = %q, want %q", resp.Status, status)
+			}
+			if resp.IsBlocked() != (status == StatusBlock) {
+				t.Errorf("IsBlocked() = %v for %q", resp.IsBlocked(), status)
 			}
 		})
 	}

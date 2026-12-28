@@ -79,14 +79,14 @@ req.AddAttachment(trustguard.Attachment{
 
 | Field | Meaning |
 |---|---|
-| `Status` | Most restrictive verdict: `allow`, `block`, `transform`, `report`, or empty when omitted. `IsBlocked()` returns true when it is `block` |
+| `Status` | Most restrictive verdict: `allow`, `block`, `transform` or `report`. `IsBlocked()` returns true when it is `block` |
 | `Findings` | Nested findings: `Source` / `Signal` / `Outcome` / `Evidence` (observational runs omit `Signal`/`Outcome`) |
 | `TransformedPayload` | The payload as rewritten by in-flight masking, `nil` when untouched |
 | `TraceID` / `RequestID` | Correlation ids for TrustGuard telemetry |
 
 ### Errors
 
-Non-2xx responses return a `*trustguard.APIError` with `StatusCode`, `Message`, `TraceID` and `RequestID`:
+Non-2xx responses return a `*trustguard.APIError` with `StatusCode`, `Message`, `TraceID` and `RequestID`. So does a 2xx without a verdict, which usually means `baseURL` points at something other than TrustGuard:
 
 ```go
 resp, err := client.Guard(ctx, req)

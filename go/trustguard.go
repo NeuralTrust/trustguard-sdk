@@ -18,6 +18,7 @@ import (
 const (
 	evaluatePath   = "/v1/evaluate"
 	defaultTimeout = 10 * time.Second
+	noVerdict      = "the response carries no TrustGuard verdict, check baseURL"
 )
 
 // Client calls the TrustGuard guard endpoint. Create it with New.
@@ -63,8 +64,9 @@ func New(baseURL, apiKey string, opts ...Option) (*Client, error) {
 }
 
 // Guard evaluates the request against the policy attached to the API key and
-// returns the verdict. Non-2xx responses surface as *APIError; transport
-// failures as wrapped errors.
+// returns the verdict. Non-2xx responses, and a 2xx that carries no verdict,
+// surface as *APIError, so an unchecked call never reads as allowed; transport
+// failures surface as wrapped errors.
 func (c *Client) Guard(ctx context.Context, req GuardRequest) (*GuardResponse, error) {
 	if req.Payload == nil {
 		return nil, errors.New("trustguard: request payload is required")
@@ -98,7 +100,16 @@ func (c *Client) Guard(ctx context.Context, req GuardRequest) (*GuardResponse, e
 	}
 
 	var out GuardResponse
-	if err := json.Unmarshal(respBody, &out); err != nil {
+	err = json.Unmarshal(respBody, &out)
+	if out.Status == "" {
+		return nil, &APIError{
+			StatusCode: resp.StatusCode,
+			Message:    noVerdict,
+			TraceID:    out.TraceID,
+			RequestID:  out.RequestID,
+		}
+	}
+	if err != nil {
 		return nil, fmt.Errorf("trustguard: decoding response: %w", err)
 	}
 	return &out, nil
