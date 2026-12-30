@@ -12,6 +12,7 @@ import type {
 
 const EVALUATE_PATH = "/v1/evaluate";
 const DEFAULT_TIMEOUT_MS = 10_000;
+const NO_VERDICT = "the response carries no TrustGuard verdict, check baseUrl";
 
 interface WireFindingSource {
   kind?: string;
@@ -69,7 +70,8 @@ export class TrustGuard {
 
   /**
    * Evaluates the request against the policy attached to the API key and
-   * returns the verdict. Throws TrustGuardAPIError on non-2xx responses.
+   * returns the verdict. Throws TrustGuardAPIError on non-2xx responses and on
+   * a 2xx that carries no verdict, so an unchecked call never reads as allowed.
    */
   async guard(request: GuardRequest): Promise<GuardResponse> {
     if (!request.payload) {
@@ -91,7 +93,11 @@ export class TrustGuard {
       throw apiError(response.status, text);
     }
 
-    return deserializeResponse(parseJson(text) ?? {});
+    const wire = parseJson(text);
+    if (typeof wire?.status !== "string" || wire.status === "") {
+      throw new TrustGuardAPIError(response.status, NO_VERDICT, wire?.trace_id ?? "", wire?.request_id ?? "");
+    }
+    return deserializeResponse(wire, wire.status);
   }
 }
 
@@ -132,8 +138,7 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function deserializeResponse(wire: WireResponse): GuardResponse {
-  const status = wire.status ?? "";
+function deserializeResponse(wire: WireResponse, status: string): GuardResponse {
   return {
     status,
     isBlocked: status === "block",
@@ -177,9 +182,9 @@ function apiError(status: number, text: string): TrustGuardAPIError {
   return new TrustGuardAPIError(status, message, payload?.trace_id ?? "", payload?.request_id ?? "");
 }
 
-function parseJson(text: string): WireResponse | undefined {
+function parseJson(text: string): WireResponse | null | undefined {
   try {
-    return JSON.parse(text) as WireResponse;
+    return JSON.parse(text) as WireResponse | null;
   } catch {
     return undefined;
   }

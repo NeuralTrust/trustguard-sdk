@@ -24,9 +24,9 @@ export interface GuardRequest {
   protocol?: Protocol;
   /** Groups multi-turn traffic; the server synthesises one when omitted. */
   sessionId?: string;
-  /** Identifies the end user on whose behalf the request runs. */
+  /** The app or agent making the request, e.g. `support-bot`. The end user goes in `attributes.user`. */
   consumerId?: string;
-  /** Optional routing hints. Server-side key: `content_type` (overrides the payload content type). */
+  /** Optional context: `user` (`{ id, email }`) is the end user, `content_type` overrides the payload content type. */
   attributes?: Record<string, unknown>;
   /** Documents to evaluate; folded into `payload.attachments` on the wire. */
   attachments?: Attachment[];
@@ -69,7 +69,7 @@ export interface Finding {
  * block when `status` is "block" (`isBlocked` is the convenience signal).
  */
 export interface GuardResponse {
-  /** Most restrictive verdict: "allow", "block", "transform", "report", or "" when omitted. */
+  /** Most restrictive verdict: "allow", "block", "transform" or "report". Never empty. */
   status: string;
   /** Convenience flag: true when `status === "block"`. */
   isBlocked: boolean;

@@ -16,6 +16,15 @@ type Body = {
   attributes?: Record<string, unknown>;
 };
 
+/** A client whose endpoint answers 200 with a body that is not a verdict. */
+function noVerdictClient(body: string) {
+  return new TrustGuard({
+    baseUrl: "https://trustguard.test",
+    apiKey: "tgk_test",
+    fetch: (async () => new Response(body, { status: 200 })) as unknown as typeof fetch,
+  });
+}
+
 /** A TrustGuard client whose verdicts come from `decide`, recording every request body. */
 function mockTrustGuard(decide: (body: Body) => Wire | Error = () => ({ status: "allow" })) {
   const bodies: Body[] = [];
@@ -703,5 +712,41 @@ describe("tools", () => {
     const clientSide = tool({ inputSchema: schema });
     const tools = trustguard(mockTrustGuard().client, options).tools({ clientSide });
     expect(tools.clientSide).toBe(clientSide);
+  });
+});
+
+describe("a 200 without a verdict", () => {
+  const call = { toolCallId: "c1", toolName: "weather", input: { city: "Madrid" } };
+
+  describe.each([
+    ["HTML", "<!doctype html>"],
+    ["an empty body", ""],
+    ["an empty object", "{}"],
+    ["null", "null"],
+  ])("%s", (_name, body) => {
+    it("stops the model call and the tool call when failing closed", async () => {
+      const model = new MockLanguageModelV4({ doGenerate: textResult("never") });
+      const tg = trustguard(noVerdictClient(body), options);
+
+      await expect(
+        generateText({ model: wrapLanguageModel({ model, middleware: tg.middleware }), prompt: "x" }),
+      ).rejects.toThrow(/no TrustGuard verdict/);
+      expect(model.doGenerateCalls).toHaveLength(0);
+      expect(await tg.toolApproval({ toolCall: call })).toMatchObject({ type: "denied" });
+    });
+
+    it("lets both through when failing open", async () => {
+      const onError = vi.fn();
+      const model = new MockLanguageModelV4({ doGenerate: textResult("ok") });
+      const tg = trustguard(noVerdictClient(body), { ...options, failMode: "open", onError });
+
+      const result = await generateText({
+        model: wrapLanguageModel({ model, middleware: tg.middleware }),
+        prompt: "x",
+      });
+      expect(result.text).toBe("ok");
+      expect(await tg.toolApproval({ toolCall: call })).toBeUndefined();
+      expect(onError).toHaveBeenCalled();
+    });
   });
 });

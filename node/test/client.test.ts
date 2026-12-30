@@ -202,6 +202,40 @@ describe("guard", () => {
     expect((err as TrustGuardAPIError).message).toContain("bad gateway");
   });
 
+  it.each([
+    ["HTML", "<!doctype html><title>Console</title>"],
+    ["an empty body", ""],
+    ["an empty object", "{}"],
+    ["null", "null"],
+    ["an array", "[]"],
+    ["another API's JSON", '{"message":"ok"}'],
+    ["an empty status", '{"status":""}'],
+    ["a status that is not text", '{"status":200}'],
+  ])("throws TrustGuardAPIError on a 200 with %s", async (_name, body) => {
+    const { client } = clientWith(new Response(body, { status: 200 }));
+
+    const err = await client.guard({ payload: { input: "hi" } }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(TrustGuardAPIError);
+    expect((err as TrustGuardAPIError).status).toBe(200);
+    expect((err as TrustGuardAPIError).message).toContain("no TrustGuard verdict");
+  });
+
+  it("keeps the correlation ids of a 200 without a verdict", async () => {
+    const { client } = clientWith(jsonResponse(200, { trace_id: "t-4", request_id: "r-4" }));
+
+    await expect(client.guard({ payload: { input: "hi" } })).rejects.toMatchObject({ traceId: "t-4", requestId: "r-4" });
+  });
+
+  it.each(["allow", "report", "skip", "transform", "ask", "block"])("returns the %s verdict", async (status) => {
+    const { client } = clientWith(jsonResponse(200, { ...okBody, status }));
+
+    const response = await client.guard({ payload: { input: "hi" } });
+
+    expect(response.status).toBe(status);
+    expect(response.isBlocked).toBe(status === "block");
+  });
+
   it("rejects a request without payload", async () => {
     const { client } = clientWith(jsonResponse(200, okBody));
 

@@ -34,8 +34,8 @@ function trustGuardClient(): TrustGuard {
 export async function POST(req: Request) {
   const { id, messages }: { id: string; messages: ChatMessage[] } = await req.json();
 
-  // Replace with the signed-in user from your auth. Findings in Activity are grouped under it.
-  const consumerId = req.headers.get("x-demo-user") ?? "demo-user";
+  // Replace with the signed-in user from your auth. TrustGuard matches the email to an identity.
+  const user = { id: "demo-user", email: "demo-user@example.com" };
 
   const stream = createUIMessageStream<ChatMessage>({
     // Continue the same assistant message when the browser sends back an approval.
@@ -46,7 +46,8 @@ export async function POST(req: Request) {
 
       // One instance per request: every evaluation carries this user and this conversation.
       const tg = trustguard(trustGuardClient(), {
-        consumerId,
+        consumerId: "ai-sdk-example", // the app or agent making the request
+        attributes: { user }, // the end user
         sessionId: id,
         stream: process.env.TRUSTGUARD_STREAM === "buffer" ? "buffer" : "monitor",
         onVerdict: ({ phase, response }) => report({ phase, ...summarize(response) }),

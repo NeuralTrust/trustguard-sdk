@@ -57,8 +57,11 @@ resp, err := client.Guard(ctx, trustguard.GuardRequest{
 	Direction:  trustguard.DirectionOutput, // input (default) or output
 	Protocol:   trustguard.ProtocolLLM,     // all (default), llm, mcp, or a2a
 	SessionID:  "conversation-42",          // groups multi-turn traffic
-	ConsumerID: "user-7",                   // the end user behind the request
-	Attributes: map[string]any{"content_type": "text/plain"}, // routing hints
+	ConsumerID: "support-bot",              // the app or agent making the request
+	Attributes: map[string]any{
+		"user":         map[string]any{"id": "user-7", "email": "alex@acme.com"}, // the end user
+		"content_type": "text/plain",                                             // overrides the payload content type
+	},
 })
 ```
 
@@ -81,14 +84,14 @@ req.AddAttachment(trustguard.Attachment{
 
 | Field | Meaning |
 |---|---|
-| `Status` | Most restrictive verdict: `allow`, `block`, `transform`, `report`, or empty when omitted. `IsBlocked()` returns true when it is `block` |
+| `Status` | Most restrictive verdict: `allow`, `block`, `transform` or `report`. `IsBlocked()` returns true when it is `block` |
 | `Findings` | Nested findings: `Source` / `Signal` / `Outcome` / `Evidence` (observational runs omit `Signal`/`Outcome`) |
 | `TransformedPayload` | The payload as rewritten by in-flight masking, `nil` when untouched |
 | `TraceID` / `RequestID` | Correlation ids for TrustGuard telemetry |
 
 ### Errors
 
-Non-2xx responses return a `*trustguard.APIError` with `StatusCode`, `Message`, `TraceID` and `RequestID`:
+Non-2xx responses return a `*trustguard.APIError` with `StatusCode`, `Message`, `TraceID` and `RequestID`. So does a 2xx without a verdict, which usually means `baseURL` points at something other than TrustGuard:
 
 ```go
 resp, err := client.Guard(ctx, req)
