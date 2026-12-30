@@ -11,6 +11,7 @@ All notable changes to the TrustGuard SDKs are documented here, per package. The
 
 ### Unreleased
 
+- **Breaking:** require Node.js 22.20+ or 24.5+ (`engines`), up from 18+. Official builds of these versions bundle OpenSSL 3.5, so calls to TrustGuard offer the hybrid post-quantum key exchange `X25519MLKEM768` by default. Node 18 and 20 are end of life. npm and pnpm warn on older versions; Yarn 1 refuses to install. Release as 0.2.0.
 - Fix a `200` without a TrustGuard verdict being read as allowed, for example when the base URL points at another service. `guard` now throws `TrustGuardAPIError`. In `@neuraltrust/trustguard-sdk/ai-sdk`, `failMode` decides what happens next.
 
 ### 0.1.7 — 2026-12-24
@@ -58,6 +59,7 @@ All notable changes to the TrustGuard SDKs are documented here, per package. The
 
 ### Unreleased
 
+- **Breaking:** require Go 1.24+ (`go` line in `go.mod`), up from 1.22. `go mod tidy` raises the consumer's `go` line to match, which makes TLS offer the hybrid post-quantum key exchange `X25519MLKEM768` by default.
 - Fix a `200` without a TrustGuard verdict being read as allowed, for example when the base URL points at another service. `Guard` now returns `*APIError`. A body that is not JSON returns it too, instead of a decoding error.
 
 ### go/v0.1.0 — Unreleased

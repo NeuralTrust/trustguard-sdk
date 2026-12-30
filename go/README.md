@@ -13,6 +13,8 @@ go get github.com/NeuralTrust/trustguard-sdk/go
 
 Stdlib only — no third-party dependencies.
 
+Requires Go 1.24+. From Go 1.24, TLS offers the hybrid post-quantum key exchange `X25519MLKEM768` by default, so traffic recorded today cannot be decrypted later with a quantum computer. If you pass your own client with `WithHTTPClient`, leave `tls.Config.CurvePreferences` unset to keep it. The hybrid handshake is about 1 KB larger; if an old TLS-inspecting proxy on your network rejects it, `GODEBUG=tlsmlkem=0` turns it off.
+
 ## Usage
 
 ```go
