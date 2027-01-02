@@ -34,6 +34,12 @@ dev = [
     "ruff>=0.8",
 ]
 
+# The lockfile covers development only, on Python 3.10 and later: anyio has no
+# fixed release for 3.9 (GHSA-82r6-8w77-94w6). The package still supports 3.9,
+# and CI tests it there without the lockfile.
+[tool.uv]
+environments = ["python_full_version >= '3.10'"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/trustguard"]
 
